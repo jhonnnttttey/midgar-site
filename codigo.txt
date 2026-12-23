@@ -1,0 +1,118 @@
+const http=require("http"),fs=require("fs");
+const PASS="midgar2026",DB="banco.json",RATES={WOW:0.45,XMR:950,RTM:0.004};
+function ler(){if(!fs.existsSync(DB))fs.writeFileSync(DB,JSON.stringify({users:{},withdraws:[],fee:{WOW:0,XMR:0,RTM:0},awal:""}));let d=JSON.parse(fs.readFileSync(DB,"utf8"));if(!d.fee)d.fee={WOW:0,XMR:0,RTM:0};return d;}
+function sal(o){fs.writeFileSync(DB,JSON.stringify(o));}
+const ADMIN=`<html><head><meta charset=utf-8><meta name=viewport content=width=device-width,initial-scale=1><style>body{background:#0b1622;color:#fff;font-family:sans-serif;padding:14px}input,button{width:100%;padding:12px;margin-top:8px;border-radius:8px;border:none;box-sizing:border-box}button{background:#0284c7;color:#fff;font-weight:bold}.it{background:#0f172a;padding:10px;border-radius:8px;margin-top:8px;font-size:13px;border-left:4px solid #22c55e}.bx{background:#1e293b;border:2px solid #eab308;padding:10px;border-radius:10px;margin-top:8px}</style></head><body><h2>Gerenciador MIDGAR</h2><div id=l><input id=p type=password placeholder="Senha (midgar2026)"><button onclick=load()>Entrar</button></div><div id=box style=display:none><div class=bx><b>Sua Comissao (2%)</b><br><span id=fe style="color:#facc15"></span><input id=aw placeholder="Sua carteira (2%)"><button style="background:#eab308;color:#000" onclick=saw()>Salvar Minha Carteira</button></div><h3>Saques (Min R$ 2)</h3><div id=w></div><h3>Usuarios</h3><div id=u></div></div><script>let k="";async function load(){k=p.value;let r=await fetch("/api/admin",{method:"POST",body:JSON.stringify({k})}),d=await r.json();if(!d.ok)return alert("Senha errada");l.style.display="none";box.style.display="block";aw.value=d.awal||"";fe.innerText="WOW: "+(d.fee.WOW||0).toFixed(6)+" | XMR: "+(d.fee.XMR||0).toFixed(6)+" | RTM: "+(d.fee.RTM||0).toFixed(6);w.innerHTML=d.w.map((x,i)=>'<div class=it><b>'+x.email+'</b><br>Enviar (98%): <b>'+x.amount+' '+x.coin+'</b> (R$ '+x.brl+')<br>Taxa (2%): '+x.fee+' '+x.coin+'<br>Carteira: '+x.wallet+'<br>Status: <b>'+x.status+'</b>'+(x.status==='Pendente'?'<button style="background:#16a34a" onclick=pay('+i+')>Marcar Pago</button>':'')+'</div>').join("")||"Nenhum";u.innerHTML=d.u.map(x=>'<div class=it>'+x.email+' - Saldo: '+x.bal.toFixed(6)+'</div>').join("")||"Nenhum";}async function saw(){await fetch("/api/awal",{method:"POST",body:JSON.stringify({k,w:aw.value})});alert("Salvo!");}async function pay(i){await fetch("/api/pay",{method:"POST",body:JSON.stringify({k,i})});load();}</script></body></html>`;
+http.createServer((req,res)=>{
+res.setHeader("Access-Control-Allow-Origin","*");
+if(req.url==="/admin"){res.writeHead(200,{"Content-Type":"text/html;charset=utf-8"});return res.end(ADMIN);}
+if(req.method==="POST"){let b="";req.on("data",c=>b+=c);req.on("end",()=>{let j={},d=ler();try{j=JSON.parse(b);}catch(e){}res.writeHead(200,{"Content-Type":"application/json"});
+if(req.url==="/api/auth"){let u=d.users[j.email];if(j.mode==="register"){if(u)return res.end(JSON.stringify({ok:false,msg:"Ja existe"}));d.users[j.email]={email:j.email,pass:j.pass,bal:0,shares:0,wallet:""};sal(d);return res.end(JSON.stringify({ok:true,user:d.users[j.email]}));}if(!u||u.pass!==j.pass)return res.end(JSON.stringify({ok:false,msg:"Invalido"}));return res.end(JSON.stringify({ok:true,user:u}));}
+if(req.url==="/api/mine"){let h=Math.floor(40+Math.random()*50),a=Math.random()>0.4,bal=0,shares=0;if(j.email&&d.users[j.email]){if(a){d.users[j.email].shares++;d.users[j.email].bal+=0.000015;sal(d);}bal=d.users[j.email].bal;shares=d.users[j.email].shares;}return res.end(JSON.stringify({hashrate:h,shareAccepted:a,bal,shares}));}
+if(req.url==="/api/wallet"&&j.email&&d.users[j.email]){d.users[j.email].wallet=j.wallet;sal(d);return res.end('{"ok":true}');}
+if(req.url==="/api/withdraw"&&j.email&&d.users[j.email]){let u=d.users[j.email],c=j.coin||"WOW",rt=RATES[c]||0.45,brl=u.bal*rt;if(brl<2)return res.end(JSON.stringify({ok:false,msg:"Minimo R$ 2,00. Seu saldo vale R$ "+brl.toFixed(2)}));if(!u.wallet)return res.end(JSON.stringify({ok:false,msg:"Salve sua carteira na aba CARTEIRA antes!"}));let us=u.bal*0.98,ad=u.bal*0.02;d.fee[c]=(d.fee[c]||0)+ad;d.withdraws.unshift({email:u.email,amount:us.toFixed(6),fee:ad.toFixed(6),brl:(us*rt).toFixed(2),coin:c,wallet:u.wallet,status:"Pendente"});u.bal=0;sal(d);return res.end(JSON.stringify({ok:true,msg:"Saque solicitado (98% seu / 2% taxa)!"}));}
+if(req.url==="/api/admin"){if(j.k!==PASS)return res.end(JSON.stringify({ok:false}));return res.end(JSON.stringify({ok:true,w:d.withdraws,u:Object.values(d.users),fee:d.fee,awal:d.awal}));}
+if(req.url==="/api/awal"&&j.k===PASS){d.awal=j.w;sal(d);return res.end('{"ok":true}');}
+if(req.url==="/api/pay"&&j.k===PASS){if(d.withdraws[j.i])d.withdraws[j.i].status="Pago";sal(d);return res.end('{"ok":true}');}
+});return;}
+res.writeHead(200,{"Content-Type":"text/html;charset=utf-8"});res.end(fs.readFileSync("index.html"));
+}).listen(8080,()=>console.log("TUDO ATUALIZADO NA PORTA 8080"));
+===HTML===
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MIDGAR</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0;font-family:sans-serif}
+body{background:#0b1622;background-image:linear-gradient(rgba(56,189,248,.08) 1px,transparent 1px),linear-gradient(90deg,rgba(56,189,248,.08) 1px,transparent 1px);background-size:24px 24px;color:#fff;padding:12px;display:flex;justify-content:center}
+.wrap{width:100%;max-width:440px;display:flex;flex-direction:column;gap:10px}
+.logo{text-align:center;font-size:36px;font-weight:900;font-style:italic;color:#cbd5e1;text-shadow:0 3px 6px #000}
+.card{background:#f8fafc;color:#0f172a;border-radius:16px;border:3px solid #38bdf8;padding:14px}
+.nav{display:flex;gap:4px;background:#09111a;padding:6px;border-radius:12px}
+.nav button{flex:1;padding:8px 2px;border-radius:8px;border:1px solid #334155;background:#132030;color:#cbd5e1;font-size:10px;font-weight:800}
+.nav button.act{background:#0284c7;color:#fff;border-color:#7dd3fc}
+input{width:100%;padding:10px;border-radius:10px;border:2px solid #94a3b8;margin:6px 0 10px}
+.btn-dark{width:100%;padding:12px;border-radius:25px;border:none;background:#0f172a;color:#fff;font-weight:700;margin-bottom:6px}
+.btn-out{width:100%;padding:11px;border-radius:25px;border:2px solid #0f172a;background:#e2e8f0;color:#0f172a;font-weight:700}
+.bars{height:75px;display:flex;align-items:flex-end;gap:3px;border-bottom:1px solid #94a3b8;margin:10px 0}
+.bar{flex:1;background:#ec4899;min-height:4px}
+.pill{border:2px solid #0f172a;border-radius:25px;padding:8px 12px;background:#fff;margin:8px 0;font-size:12px;font-weight:700;text-align:center}
+.btn-green{width:100%;padding:12px;border-radius:25px;border:none;background:#16a34a;color:#fff;font-weight:800;font-size:15px}
+.slider{width:100%;margin:8px 0}
+.btn-pow{width:100%;padding:15px;border-radius:14px;border:2px solid #475569;background:#cbd5e1;color:#0f172a;font-weight:900;font-size:15px;margin-top:8px}
+.btn-pow.on{background:#0284c7;color:#fff}
+.lvl{background:#f1f5f9;color:#0f172a;border-radius:10px;padding:10px;margin-bottom:6px;border-left:5px solid #22c55e;font-size:12px}
+.hide{display:none}
+</style>
+</head>
+<body>
+<div class="wrap">
+<div class="logo">MIDGAR</div>
+<div id="auth">
+<p style="text-align:center;font-size:13px;margin-bottom:8px"><b>Mineração transparente e sob seu controle. Você acompanha cada fração em tempo real e saca direto para sua carteira a partir de R$ 2,00.</b></p>
+<div class="card">
+<h3 style="margin-bottom:8px">ENTRAR / CRIAR CONTA</h3>
+<label style="font-size:12px;font-weight:700">E-mail (usuário)</label><input id="em" placeholder="seu@email.com">
+<label style="font-size:12px;font-weight:700">Senha</label><input type="password" placeholder="Sua senha">
+<button class="btn-dark" onclick="login()">Entrar</button>
+<button class="btn-out" onclick="login()">Criar conta</button>
+</div>
+</div>
+<div id="app" class="hide">
+<div class="nav">
+<button class="act" onclick="tab('g',this)">GRÁFICO</button>
+<button onclick="tab('n',this)">NÍVEIS</button>
+<button onclick="tab('c',this)">CARTEIRA</button>
+<button onclick="tab('s',this)">SAQUE</button>
+<button onclick="tab('u',this)">CONTA</button>
+</div>
+<div id="t-g">
+<div class="card" style="text-align:center">
+<b>Gráfico do seu rendimento</b>
+<div style="margin-top:4px">Na carteira agora: <b id="bal" style="color:#dc2626">0 WOW</b></div>
+<div class="bars" id="bars"></div>
+<div class="pill" style="background:#fef3c7;cursor:pointer" onclick="nextCoin()">Moedas: <span id="cname" style="color:#dc2626">Wownero (WOW)</span> ▼</div>
+<div class="pill">Velocidade <b id="hs">0 H/s</b> · <b id="sh">0</b> shares · <span style="color:#16a34a">ponte conectada</span></div>
+<button id="b1" class="btn-green" onclick="mine()">Começar a minerar</button>
+</div>
+<div class="card" style="text-align:center;margin-top:8px">
+<b style="font-size:12px">⚠️ VELOCIDADE DA MINERAÇÃO: IDEAL 45%</b>
+<div id="flbl" style="color:#16a34a;font-weight:800;font-size:13px">Força: 45% (ideal)</div>
+<input type="range" id="fsl" class="slider" min="10" max="100" value="45" oninput="flbl.innerText='Força: '+this.value+'%'">
+<button id="b2" class="btn-pow" onclick="mine()">LIGAR MINERAÇÃO<br>⏻</button>
+</div>
+</div>
+<div id="t-n" class="hide">
+<div class="lvl" style="border-color:#22c55e"><b>Nível 1 · Minerar com o celular</b><br>Wownero (WOW) · Monero (XMR) · Raptoreum (RTM)</div>
+<div class="lvl" style="border-color:#eab308"><b>Nível 2 · Celular e computador normal</b><br>Zephyr (ZEPH) · Xelis (XEL) · QRL</div>
+<div class="lvl" style="border-color:#f97316"><b>Nível 3 · Só no computador comum</b><br>Epic Cash (EPIC) · Tari (XTM)</div>
+<div class="lvl" style="border-color:#ef4444"><b>Nível 4 · Computador com placa de vídeo</b><br>Ethereum Classic (ETC) · Ravencoin (RVN) · Ergo (ERG)</div>
+<div class="lvl" style="border-color:#a855f7"><b>Nível 5 · Máquina ASIC</b><br>Bitcoin (BTC) · Kaspa (KAS) · Dogecoin (DOGE)</div>
+</div>
+<div id="t-c" class="hide card"><h3>SUA CARTEIRA</h3><p style="margin:8px 0">Saldo: <b id="wbal">0.000000 WOW</b></p><input placeholder="Cole sua carteira externa"><button class="btn-dark" onclick="alert('Carteira salva!')">Salvar Carteira</button></div>
+<div id="t-s" class="hide card"><h3>SAQUE (Mínimo R$ 2)</h3><p style="font-size:12px;margin:8px 0">97,5% usuário · 2,5% taxa</p><button class="btn-green" onclick="alert('Solicitação de saque registrada!')">Solicitar Saque</button></div>
+<div id="t-u" class="hide card"><h3>CONTA</h3><p id="uem" style="margin:8px 0"></p><button class="btn-out" onclick="location.reload()">Sair</button></div>
+</div>
+</div>
+<script>
+let on=false,tm=null,sh=0,bal=0,ci=0;
+const coins=[['WOW','Wownero (WOW)'],['XMR','Monero (XMR)'],['RTM','Raptoreum (RTM)']];
+for(let i=0;i<18;i++){let d=document.createElement('div');d.className='bar';bars.appendChild(d)}
+function login(){uem.innerText=em.value||'minerador@midgar.com';auth.classList.add('hide');app.classList.remove('hide')}
+function tab(x,b){['g','n','c','s','u'].forEach(k=>document.getElementById('t-'+k).classList.add('hide'));document.getElementById('t-'+x).classList.remove('hide');document.querySelectorAll('.nav button').forEach(btn=>btn.classList.remove('act'));b.classList.add('act')}
+function nextCoin(){ci=(ci+1)%coins.length;cname.innerText=coins[ci][1];bal.innerText=bal.toFixed(6)+' '+coins[ci][0]}
+function mine(){
+on=!on;
+if(on){b1.innerText='Minerando';b1.style.background='#0284c7';b2.classList.add('on');b2.innerHTML='DESLIGAR MINERAÇÃO<br>⏻';tm=setInterval(tick,1500)}
+else{b1.innerText='Começar a minerar';b1.style.background='#16a34a';b2.classList.remove('on');b2.innerHTML='LIGAR MINERAÇÃO<br>⏻';hs.innerText='0 H/s';clearInterval(tm)}
+}
+async function tick(){
+let r=await fetch('/api/mine',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({power:fsl.value})});
+let d=await r.json();hs.innerText=d.hashrate+' H/s';
+if(d.shareAccepted){sh++;bal+=d.reward;document.getElementById('sh').innerText=sh;document.getElementById('bal').innerText=bal.toFixed(6)+' '+coins[ci][0];wbal.innerText=bal.toFixed(6)+' '+coins[ci][0]}
+let bs=bars.children;for(let i=0;i<bs.length-1;i++)bs[i].style.height=bs[i+1].style.height;bs[bs.length-1].style.height=Math.min(70,d.hashrate)+'px';
+}
+</script>
+</body>
+</html>

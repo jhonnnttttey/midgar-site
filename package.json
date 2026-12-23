@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "wrangler": "^4.177.0",
+    "ws": "^8.23.4"
+  },
+  "name": "midgar-site",
+  "scripts": {
+    "start": "node servidor.js"
+  }
+}
